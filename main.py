@@ -4,8 +4,8 @@ import json
 import logging
 import math
 import os
-import urllib2
-from datetime import datetime
+import urllib.request
+from datetime import datetime, timedelta
 from subprocess import check_call
 from tempfile import gettempdir
 from time import time, sleep, strptime, strftime
@@ -35,8 +35,8 @@ class Epic:
     def _read_file_from_url(self, url):
         for i in range(self.config['retries']):
             try:
-                data = urllib2.urlopen(url)
-                if data.code == 200:
+                data = urllib.request.urlopen(url, timeout=60)
+                if data.getcode() == 200:
                     return data.read()
             except BaseException:
                 sleep(1)
@@ -76,12 +76,19 @@ class Epic:
         ret = missing_dates
         return sorted(ret, reverse=True)
 
-    def edited_dates(self):
+    def edited_dates(self, window=None):
         ret = []
         dates_from_api = self.api_dates()
         dates_from_mirror = self.completed_dates()
         edited_dates = set([])
         common_dates = set(dates_from_api) & set(dates_from_mirror)
+        if window is not None and dates_from_api:
+            # Only re-check the last `window` days before NASA's latest date
+            last = datetime.strptime(max(dates_from_api), '%Y-%m-%d')
+            first = (last - timedelta(days=window)).strftime('%Y-%m-%d')
+            common_dates = set(d for d in common_dates if d >= first)
+            logging.info('Checking edits from {} to {}'.format(
+                first, last.strftime('%Y-%m-%d')))
         for date in common_dates:
             logging.info('len for date: ' + date)
             num_images_api = len(self.image_list(date))
@@ -239,8 +246,8 @@ class Epic:
             white,
             line_width)
         # main cross
-        cv2.line(im2, (0, 2048 / 2), (2048, 2048 / 2), white, line_width)
-        cv2.line(im2, (2048 / 2, 0), (2048 / 2, 2048), white, line_width)
+        cv2.line(im2, (0, 2048 // 2), (2048, 2048 // 2), white, line_width)
+        cv2.line(im2, (2048 // 2, 0), (2048 // 2, 2048), white, line_width)
         # ellipse cross
         box_points = self._boxPoints(ellipse)
         cv2.line(im2, (int(box_points[0][0]), int(box_points[0][1])), (
@@ -376,7 +383,7 @@ class Epic:
                 except Exception as e:
                     logging.info(
                         'Skipped image: {} from date: {} because of an error: {}'.format(
-                            image_name, date, e.message))
+                            image_name, date, e))
                     continue
                 images_json.append(image)
             logging.info(
@@ -407,24 +414,22 @@ class Epic:
         # lunar eclipse, none
         #self.run_dates(dates)
         if self.args.dates is None:
-            if self.args.full:
-                dates = self.full_dates()
-            else: 
-                dates = self.missing_dates()
+            dates = self.missing_dates()
+            self.run_dates(dates)
+            if not self.args.nooverwrite:
+                # --full re-checks edits over all history
+                window = None if self.args.full else self.args.window
+                dates = self.edited_dates(window)
                 self.run_dates(dates)
-                dates = []
-                if not self.args.nooverwrite:
-                    dates = self.edited_dates()
-                    self.run_dates(dates)
         else:
-            dates = self.args.dates.split(',')
+            dates = [d.strip() for d in self.args.dates.split(',')]
             for d in dates:
                 try:
-                    strptime(d.strip(), '%Y-%m-%d')
+                    strptime(d, '%Y-%m-%d')
                 except BaseException:
                     logging.error('"{}" not a valid date (%Y-%m-%d)'.format(d))
                     exit(-1)
-                self.run_dates(dates)
+            self.run_dates(dates)
 
 
 def main():
@@ -433,8 +438,13 @@ def main():
         group = parser.add_mutually_exclusive_group()
         group.add_argument(
             '--full',
-            help='Full sync',
+            help='Re-check edits over all history (slow)',
             action='store_true')
+        parser.add_argument(
+            '--window',
+            help='Days before NASA latest date to re-check for edits',
+            type=int,
+            default=7)
         parser.add_argument(
             '--nooverwrite',
             help='Not overwriting existing dates',

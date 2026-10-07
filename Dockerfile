@@ -1,4 +1,5 @@
-FROM python:2
+# Full (non-slim) image: includes ImageMagick `convert`, used to resize JPGs
+FROM python:3.11
 
 ENV PYTHONUNBUFFERED True
 
@@ -10,4 +11,5 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY main.py .
 
-CMD ["python", "main.py"]
+ENTRYPOINT ["python", "main.py"]
+CMD ["--verbose"]
