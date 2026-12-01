@@ -1,0 +1,8 @@
+satpy
+pyresample
+h5netcdf
+h5py
+netCDF4
+pillow
+requests
+numpy
