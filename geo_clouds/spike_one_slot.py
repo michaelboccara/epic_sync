@@ -3,11 +3,12 @@ merged into one equirectangular brightness-temperature map, and compared with EU
 multi-mission IR layer (view.eumetsat.int, mumi:worldcloudmap_ir108) for the same time.
 
 Not the production pipeline: it answers "does the raw route work, how long does it take, and how
-different are the satellites' IR channels". Meteosat (needs the EUMETSAT Data Store key) is not in
-it yet.
+different are the satellites' IR channels". Meteosat 0 deg (FCI) and IODC (SEVIRI) come from the
+EUMETSAT Data Store (fetch_slot.py downloads every file of a slot).
 
 Usage:
-  python spike_one_slot.py --goes18 FILE --goes19 FILE --himawari "DIR_OR_GLOB" --out OUTDIR [--eumetsat-png FILE]
+  python spike_one_slot.py --goes18 FILE --goes19 FILE --himawari "GLOB" [--fci "GLOB"] [--seviri-iodc FILE]
+                           --out OUTDIR [--eumetsat-png FILE]
 """
 
 import argparse
@@ -97,6 +98,8 @@ def main():
     ap.add_argument('--goes18')
     ap.add_argument('--goes19')
     ap.add_argument('--himawari', help='glob of the B13 segment files')
+    ap.add_argument('--fci', help='glob of the FCI FDHSI chunk files (BODY + TRAIL) of one repeat cycle')
+    ap.add_argument('--seviri-iodc', help='the SEVIRI IODC .nat file')
     ap.add_argument('--out', required=True)
     ap.add_argument('--eumetsat-png', help="EUMETSAT's own IR image of the same time, to compare with")
     args = ap.parse_args()
@@ -109,6 +112,10 @@ def main():
         sats.append(load_bt('abi_l1b', [args.goes19], 'C13'))
     if args.himawari:
         sats.append(load_bt('ahi_hsd', sorted(glob.glob(args.himawari)), 'B13'))
+    if args.fci:
+        sats.append(load_bt('fci_l1c_nc', sorted(glob.glob(args.fci)), 'ir_105'))
+    if args.seviri_iodc:
+        sats.append(load_bt('seviri_l1b_native', [args.seviri_iodc], 'IR_108'))
     lon2d, lat2d = lonlat_grid()
 
     num = np.zeros((HEIGHT, WIDTH), np.float64)

@@ -3,7 +3,7 @@
 Cloud layer built from the raw geostationary IR band, instead of matteason's maps
 (see blueturn-web `bt/clouds/`). Runs beside `epic_sync` (Cloud Run job, Python), writes to the R2 bucket `eumetsat`.
 
-Status: spike only (`spike_one_slot.py`). Not deployed, no Dockerfile or schedule yet.
+Status: spike only (`spike_one_slot.py`, `fetch_slot.py`). Not deployed, no Dockerfile or schedule yet.
 
 ## Sources (IR ~10.4 um, one band)
 
@@ -12,11 +12,25 @@ Status: spike only (`spike_one_slot.py`). Not deployed, no Dockerfile or schedul
 | GOES-18 (West) | 137.0 W | open AWS `noaa-goes18/ABI-L1b-RadF` | C13 10.35 um |
 | GOES-19 (East) | 75.2 W | open AWS `noaa-goes19/ABI-L1b-RadF` | C13 |
 | Himawari-9 | 140.7 E | open AWS `noaa-himawari9/AHI-L1b-FLDK` | B13 10.4 um (10 segments) |
-| Meteosat (0 deg, FCI on MTG-I1, 10 min) | 0 | EUMETSAT Data Store, key needed: `EO:EUM:DAT:0662` | to do |
-| Meteosat-9 IODC (SEVIRI) | 45.5 E | Data Store, key needed: `EO:EUM:DAT:MSG:HRSEVIRI-IODC` | to do |
+| Meteosat (0 deg, FCI on MTG-I1, 10 min) | 0 | EUMETSAT Data Store, key needed: `EO:EUM:DAT:0662` | `ir_105` (not run yet: key) |
+| Meteosat-9 IODC (SEVIRI, 15 min) | 45.5 E | Data Store, key needed: `EO:EUM:DAT:MSG:HRSEVIRI-IODC` | `IR_108` (not run yet: key) |
 
 GOES-16 and Himawari-8 have no 2026 data. Searching the Data Store needs no key; downloading does.
-A 10-minute scan is listed about 10 minutes after it starts.
+Size per slot and delay from scan start to online (measured 2026-12-20):
+
+| Satellite | Size | Online after |
+|---|---|---|
+| GOES-18 / GOES-19 C13 | ~26 MB each | ~10 min |
+| Himawari-9 B13 | ~24 MB (10 segments) | ~14 min |
+| FCI FDHSI | ~660-690 MB (40 chunks + trailer, all 16 channels) | ~14 min |
+| SEVIRI IODC | ~170 MB (one `.nat`, all channels), every 15 min | ~13 min |
+
+So a slot can be built ~15 min after it starts, and IODC gives the scan closest to the slot.
+FCI is the heavy one (~95 GB a day): to measure once the key is there, whether reading only the
+`ir_105` variables of each chunk (HTTP ranges) is possible, else the Data Tailor.
+
+`fetch_slot.py --slot 2026-12-20T04:30 --out DIR [--list]` finds (and downloads) the files of one slot
+for all five; searching is open, Data Store downloads read `EUMETSAT_CONSUMER_KEY` / `EUMETSAT_CONSUMER_SECRET`.
 
 ## Spike result (2026-12-01 18:00 UTC, GOES-18 + GOES-19 + Himawari-9)
 
@@ -31,7 +45,7 @@ A 10-minute scan is listed about 10 minutes after it starts.
 
 ## Next
 
-1. Meteosat: FCI (0 deg) and SEVIRI IODC from the Data Store (needs the API key).
+1. Meteosat: FCI (0 deg) and SEVIRI IODC from the Data Store. Fetch + readers written, not run: needs the API key.
 2. Overlap seams (parallax, scan-time skew), maybe a per-satellite offset from the overlaps.
 3. BT -> alpha mapping (start from matteason's: 292 K -> 0 .. 221 K -> 255, gamma 1.46), poles.
 4. Daytime visible (~0.6 um) correction for small clouds, dust later.
@@ -40,4 +54,8 @@ A 10-minute scan is listed about 10 minutes after it starts.
 ## Run the spike
 
     pip install -r requirements.txt
-    python spike_one_slot.py --goes18 G18.nc --goes19 G19.nc --himawari "h09/*_B13_*.bz2" --out out --eumetsat-png ir.png
+    python fetch_slot.py --slot 2026-12-20T04:30 --out slot
+    python spike_one_slot.py --goes18 slot/*G18*.nc --goes19 slot/*G19*.nc --himawari "slot/*_B13_*.bz2" \
+        --fci "slot/*FCI-1C-RRAD-FDHSI-FD--CHK-*.nc" --seviri-iodc slot/MSG2-*.nat --out out --eumetsat-png ir.png
+
+Globs are read by Python: on Windows give them as `C:/...`, not Git Bash's `/c/...`.
